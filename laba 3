@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Сельскохозяйственный симулятор</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        
+        h1 {
+            text-align: center;
+            color: #2d5016;
+        }
+        
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+        
+        .tools {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .tool {
+            padding: 10px 15px;
+            border: 2px solid #2d5016;
+            border-radius: 5px;
+            background-color: #e8f5e9;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .tool:hover {
+            background-color: #c8e6c9;
+        }
+        
+        .tool.active {
+            background-color: #4caf50;
+            color: white;
+        }
+        
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(10, 50px);
+            grid-template-rows: repeat(10, 50px);
+            gap: 2px;
+            border: 2px solid #2d5016;
+            padding: 5px;
+            background-color: #a1887f;
+        }
+        
+        .cell {
+            width: 50px;
+            height: 50px;
+            border: 1px solid #5d4037;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        
+        .plant {
+            width: 40px;
+            height: 40px;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+        
+        .info-panel {
+            margin-top: 20px;
+            padding: 10px;
+            border: 1px solid #2d5016;
+            border-radius: 5px;
+            background-color: #e8f5e9;
+            width: 500px;
+        }
+        
+        .water-cell {
+            background-color: #2196f3;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>Сельскохозяйственный симулятор</h1>
+        
+        <div class="tools">
+            <div class="tool active" data-tool="shovel">Лопата</div>
+            <div class="tool" data-tool="water">Ведро с водой</div>
+            <div class="tool" data-tool="bucket">Ведро для забора воды</div>
+            <div class="tool" data-tool="swamp">Семена болотника</div>
+            <div class="tool" data-tool="potato">Семена картошки</div>
+            <div class="tool" data-tool="cactus">Семена кактуса</div>
+        </div>
+        
+        <div class="grid" id="grid"></div>
+        
+        <div class="info-panel" id="info">
+            Выберите инструмент и кликните на клетку для взаимодействия.
+        </div>
+    </div>
+
+    <script>
+        // Базовый класс Клетка
+        class Cell {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.type = 'land'; // 'land' или 'water'
+                this.moisture = 0; // Уровень влажности от 0 до 100
+                this.plant = null; // Растение на клетке
+                this.element = null; // DOM-элемент клетки
+            }
+            
+            // Обновление внешнего вида клетки
+            updateAppearance() {
+                if (this.type === 'water') {
+                    this.element.className = 'cell water-cell';
+                    return;
+                }
+                
+                // Для земли меняем цвет в зависимости от влажности
+                const hue = 30; // Желто-коричневый оттенок
+                const saturation = 70;
+                const lightness = 50 - (this.moisture / 100) * 30; // От светлого к темному
+                
+                this.element.style.backgroundColor = `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+                
+                // Отображаем растение, если оно есть
+                if (this.plant) {
+                    this.plant.updateAppearance();
+                }
+            }
+            
+            // Расчет влажности на основе близости к воде
+            calculateMoisture(grid) {
+                if (this.type === 'water') {
+                    this.moisture = 100;
+                    return;
+                }
+                
+                let totalMoisture = 0;
+                let waterCellsCount = 0;
+                
+                // Проходим по всем клеткам сетки
+                for (let y = 0; y < grid.length; y++) {
+                    for (let x = 0; x < grid[y].length; x++) {
+                        if (grid[y][x].type === 'water') {
+                            // Рассчитываем расстояние до водной клетки
+                            const distance = Math.sqrt(Math.pow(this.x - x, 2) + Math.pow(this.y - y, 2));
+                            // Влажность уменьшается с расстоянием
+                            const moistureFromCell = Math.max(0, 100 - distance * 20);
+                            totalMoisture += moistureFromCell;
+                            waterCellsCount++;
+                        }
+                    }
+                }
+                
+                // Усредняем влажность от всех водных клеток
+                this.moisture = waterCellsCount > 0 ? Math.min(100, totalMoisture / waterCellsCount) : 0;
+            }
+            
+            // Посадка растения
+            plantSeed(plantType) {
+                if (this.type !== 'land') {
+                    return false;
+                }
+                
+                if (this.plant) {
+                    return false; // Уже есть растение
+                }
+                
+                switch(plantType) {
+                    case 'swamp':
+                        this.plant = new SwampPlant();
+                        break;
+                    case 'potato':
+                        this.plant = new PotatoPlant();
+                        break;
+                    case 'cactus':
+                        this.plant = new CactusPlant();
+                        break;
+                    default:
+                        return false;
+                }
+                
+                this.plant.cell = this;
+                this.updateAppearance();
+                return true;
+            }
+            
+            // Удаление растения
+            removePlant() {
+                this.plant = null;
+                this.updateAppearance();
+            }
+            
+            // Изменение типа клетки
+            changeType(newType) {
+                this.type = newType;
+                if (newType === 'water') {
+                    this.plant = null; // Вода уничтожает растения
+                }
+                this.updateAppearance();
+            }
+        }
+
+        // Базовый класс Растение
+        class Plant {
+            constructor() {
+                this.growthStage = 0; // Стадия роста от 0 до 100
+                this.health = 100; // Здоровье растения
+                this.cell = null; // Клетка, на которой растет растение
+                this.element = null; // DOM-элемент растения
+            }
+            
+            // Обновление состояния растения
+            update() {
+                if (!this.cell) return;
+                
+                // Проверяем, подходит ли влажность для растения
+                const moisture = this.cell.moisture;
+                const minMoisture = this.getMinMoisture();
+                const maxMoisture = this.getMaxMoisture();
+                
+                if (moisture < minMoisture || moisture > maxMoisture) {
+                    // Растение теряет здоровье при неподходящей влажности
+                    this.health -= 10;
+                } else {
+                    // Растение растет при подходящей влажности
+                    this.growthStage = Math.min(100, this.growthStage + 5);
+                    this.health = Math.min(100, this.health + 5);
+                }
+                
+                // Если здоровье упало до 0, растение погибает
+                if (this.health <= 0) {
+                    this.cell.removePlant();
+                    return;
+                }
+                
+                this.updateAppearance();
+            }
+            
+            // Обновление внешнего вида растения
+            updateAppearance() {
+                if (!this.cell || !this.cell.element) return;
+                
+                // Создаем элемент растения, если его нет
+                if (!this.element) {
+                    this.element = document.createElement('div');
+                    this.element.className = 'plant';
+                    this.cell.element.appendChild(this.element);
+                }
+                
+                // Устанавливаем изображение в зависимости от стадии роста
+                const growthPercent = this.growthStage / 100;
+                let size = 20 + (growthPercent * 20); // Размер от 20px до 40px
+                
+                this.element.style.width = `${size}px`;
+                this.element.style.height = `${size}px`;
+                this.element.style.backgroundColor = this.getColor();
+                
+                // Добавляем текст со стадией роста (для демонстрации)
+                this.element.textContent = Math.floor(this.growthStage);
+                this.element.style.display = 'flex';
+                this.element.style.justifyContent = 'center';
+                this.element.style.alignItems = 'center';
+                this.element.style.color = 'white';
+                this.element.style.fontSize = '12px';
+                this.element.style.borderRadius = '50%';
+            }
+            
+            // Абстрактные методы, которые должны быть реализованы в дочерних классах
+            getMinMoisture() {
+                throw new Error("Метод getMinMoisture должен быть реализован");
+            }
+            
+            getMaxMoisture() {
+                throw new Error("Метод getMaxMoisture должен быть реализован");
+            }
+            
+            getColor() {
+                throw new Error("Метод getColor должен быть реализован");
+            }
+        }
+
+        // Класс Болотник
+        class SwampPlant extends Plant {
+            getMinMoisture() {
+                return 80; // Болотник любит высокую влажность
+            }
+            
+            getMaxMoisture() {
+                return 100;
+            }
+            
+            getColor() {
+                return '#4caf50'; // Зеленый цвет
+            }
+        }
+
+        // Класс Картошка
+        class PotatoPlant extends Plant {
+            getMinMoisture() {
+                return 40; // Картошка предпочитает среднюю влажность
+            }
+            
+            getMaxMoisture() {
+                return 70;
+            }
+            
+            getColor() {
+                return '#8d6e63'; // Коричневый цвет
+            }
+        }
+
+        // Класс Кактус
+        class CactusPlant extends Plant {
+            getMinMoisture() {
+                return 0; // Кактус переносит низкую влажность
+            }
+            
+            getMaxMoisture() {
+                return 30;
+            }
+            
+            getColor() {
+                return '#388e3c'; // Темно-зеленый цвет
+            }
+        }
+
+        // Класс для управления игрой
+        class Game {
+            constructor() {
+                this.grid = [];
+                this.selectedTool = 'shovel';
+                this.init();
+            }
+            
+            // Инициализация игры
+            init() {
+                this.createGrid();
+                this.setupEventListeners();
+                this.startGameLoop();
+            }
+            
+            // Создание игровой сетки
+            createGrid() {
+                const gridElement = document.getElementById('grid');
+                gridElement.innerHTML = '';
+                
+                // Создаем сетку 10x10
+                for (let y = 0; y < 10; y++) {
+                    this.grid[y] = [];
+                    for (let x = 0; x < 10; x++) {
+                        const cell = new Cell(x, y);
+                        this.grid[y][x] = cell;
+                        
+                        // Создаем DOM-элемент для клетки
+                        const cellElement = document.createElement('div');
+                        cellElement.className = 'cell';
+                        cellElement.dataset.x = x;
+                        cellElement.dataset.y = y;
+                        
+                        cell.element = cellElement;
+                        gridElement.appendChild(cellElement);
+                        
+                        // Добавляем несколько водных клеток для демонстрации
+                        if (Math.random() < 0.1) { // 10% шанс создать воду
+                            cell.changeType('water');
+                        }
+                        
+                        cell.updateAppearance();
+                    }
+                }
+                
+                // Пересчитываем влажность для всех клеток
+                this.calculateAllMoisture();
+            }
+            
+            // Расчет влажности для всех клеток
+            calculateAllMoisture() {
+                for (let y = 0; y < this.grid.length; y++) {
+                    for (let x = 0; x < this.grid[y].length; x++) {
+                        this.grid[y][x].calculateMoisture(this.grid);
+                        this.grid[y][x].updateAppearance();
+                    }
+                }
+            }
+            
+            // Настройка обработчиков событий
+            setupEventListeners() {
+                const gridElement = document.getElementById('grid');
+                const tools = document.querySelectorAll('.tool');
+                
+                // Обработчики для инструментов
+                tools.forEach(tool => {
+                    tool.addEventListener('click', () => {
+                        tools.forEach(t => t.classList.remove('active'));
+                        tool.classList.add('active');
+                        this.selectedTool = tool.dataset.tool;
+                    });
+                });
+                
+                // Обработчики для клеток
+                gridElement.addEventListener('click', (e) => {
+                    const cellElement = e.target.closest('.cell');
+                    if (!cellElement) return;
+                    
+                    const x = parseInt(cellElement.dataset.x);
+                    const y = parseInt(cellElement.dataset.y);
+                    const cell = this.grid[y][x];
+                    
+                    this.handleCellClick(cell);
+                });
+            }
+            
+            // Обработка клика по клетке
+            handleCellClick(cell) {
+                const infoPanel = document.getElementById('info');
+                
+                switch(this.selectedTool) {
+                    case 'shovel':
+                        if (cell.type === 'land') {
+                            cell.changeType('water');
+                            infoPanel.textContent = `Создана водная клетка на позиции (${cell.x}, ${cell.y})`;
+                        } else {
+                            cell.changeType('land');
+                            infoPanel.textContent = `Создана земляная клетка на позиции (${cell.x}, ${cell.y})`;
+                        }
+                        break;
+                        
+                    case 'water':
+                        if (cell.type === 'land') {
+                            // Повышаем влажность земли
+                            cell.moisture = Math.min(100, cell.moisture + 30);
+                            cell.updateAppearance();
+                            infoPanel.textContent = `Полита земля на позиции (${cell.x}, ${cell.y}). Влажность: ${Math.round(cell.moisture)}%`;
+                        }
+                        break;
+                        
+                    case 'bucket':
+                        if (cell.type === 'water') {
+                            cell.changeType('land');
+                            infoPanel.textContent = `Забрана вода с позиции (${cell.x}, ${cell.y})`;
+                        }
+                        break;
+                        
+                    case 'swamp':
+                    case 'potato':
+                    case 'cactus':
+                        if (cell.plantSeed(this.selectedTool)) {
+                            infoPanel.textContent = `Посажено растение на позиции (${cell.x}, ${cell.y})`;
+                        } else {
+                            infoPanel.textContent = `Не удалось посадить растение на позиции (${cell.x}, ${cell.y})`;
+                        }
+                        break;
+                }
+                
+                // Пересчитываем влажность после изменений
+                this.calculateAllMoisture();
+            }
+            
+            // Игровой цикл
+            startGameLoop() {
+                setInterval(() => {
+                    // Обновляем все растения
+                    for (let y = 0; y < this.grid.length; y++) {
+                        for (let x = 0; x < this.grid[y].length; x++) {
+                            const cell = this.grid[y][x];
+                            if (cell.plant) {
+                                cell.plant.update();
+                            }
+                        }
+                    }
+                }, 1000); // Обновление каждую секунду
+            }
+        }
+
+        // Запуск игры при загрузке страницы
+        window.addEventListener('DOMContentLoaded', () => {
+            new Game();
+        });
+    </script>
+</body>
+</html>
